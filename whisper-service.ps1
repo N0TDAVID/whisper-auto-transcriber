@@ -22,6 +22,10 @@
 [string]$LogPath       = "C:\whisper\logs"
 [string]$Language      = "en"
 [int]$CheckInterval    = 5  # seconds
+[string]$Model         = "large-v3"  # use "medium" on GPUs with less than 10GB VRAM
+[string]$HfToken       = $env:HF_TOKEN  # Hugging Face token for pyannote diarization; empty disables diarization
+[int]$MinSpeakers      = 0  # 0 = let diarization decide
+[int]$MaxSpeakers      = 0
 
 # =============================
 # Validation Functions
@@ -228,17 +232,27 @@ function Process-AudioFile {
         
         # Build whisperx command arguments as an array for proper handling
         $quotedFilePath = "`"$FilePath`""
+        # "all" writes .json (segments with speakers and timestamps, read by minutes.py) plus .txt/.srt/.vtt/.tsv
         $whisperxArgs = @(
-            "--model", "medium",
+            "--model", $Model,
             "--language", $Language,
-            "--output_format", "txt",
+            "--output_format", "all",
             "--output_dir", $OutputPath,
             "--device", "cuda",
-            "--compute_type", "float16",
-            $quotedFilePath
+            "--compute_type", "float16"
         )
+        if ($HfToken) {
+            $whisperxArgs += @("--diarize", "--hf_token", $HfToken)
+            if ($MinSpeakers -gt 0) { $whisperxArgs += @("--min_speakers", $MinSpeakers) }
+            if ($MaxSpeakers -gt 0) { $whisperxArgs += @("--max_speakers", $MaxSpeakers) }
+        } else {
+            Write-Log -Message "HF_TOKEN not set, running without speaker diarization" -Level "WARN"
+        }
+        $whisperxArgs += $quotedFilePath
         
-        Write-Log -Message "Running whisperx command: $($whisperxCmd.Source) $($whisperxArgs -join ' ')" -Level "INFO"
+        $loggedArgs = ($whisperxArgs -join ' ')
+        if ($HfToken) { $loggedArgs = $loggedArgs.Replace($HfToken, "***") }
+        Write-Log -Message "Running whisperx command: $($whisperxCmd.Source) $loggedArgs" -Level "INFO"
         
         # Execute whisperx command directly with proper exit code handling
         $process = Start-Process -FilePath $whisperxCmd.Source -ArgumentList $whisperxArgs -PassThru -NoNewWindow -RedirectStandardOutput "$OutputPath\temp_output.txt" -RedirectStandardError "$OutputPath\temp_error.txt" -Wait
@@ -262,7 +276,7 @@ function Process-AudioFile {
         }
         
         # Check if transcript file was actually created (this is the real success indicator)
-        $expectedTranscriptFile = Join-Path $OutputPath "$baseName.txt"
+        $expectedTranscriptFile = Join-Path $OutputPath "$baseName.json"
         $transcriptCreated = Test-Path $expectedTranscriptFile
         
         if ($transcriptCreated) {

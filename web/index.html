@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minutes</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #677085; --line: #e2e5eb;
+  --accent: #2f6fde; --accent-text: #ffffff; --mark: #fff1a8; --danger: #c93c3c; --ok: #2b8a57;
+  --s0: #2f6fde; --s1: #b0459c; --s2: #2b8a57; --s3: #c46a12; --s4: #6b54c9; --s5: #0f8a99;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --panel: #1b1f27; --text: #e6e9ef; --muted: #98a0b3; --line: #2b313d;
+    --accent: #5b8ff0; --accent-text: #0d1117; --mark: #5a4b12; --danger: #ef6b6b; --ok: #4cc283;
+    --s0: #6f9cf2; --s1: #d777c2; --s2: #58c48a; --s3: #e39a4f; --s4: #9a88ec; --s5: #4cc3d1;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; }
+nav { display: flex; gap: 4px; }
+nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+nav a.on { background: var(--bg); color: var(--text); font-weight: 600; }
+.spacer { flex: 1; }
+button, select, input[type=text], input[type=search] {
+  font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px;
+}
+button { cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+button:disabled { opacity: .5; cursor: default; }
+main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+.view { display: none; }
+.view.on { display: block; }
+.grid { display: grid; grid-template-columns: 320px 1fr; gap: 16px; }
+.live-grid { display: grid; grid-template-columns: 1fr 420px; gap: 16px; }
+@media (max-width: 900px) { .grid, .live-grid { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.list { max-height: calc(100vh - 170px); overflow: auto; padding: 6px; }
+.list a { display: block; padding: 8px 10px; border-radius: 6px; color: inherit; text-decoration: none; }
+.list a:hover, .list a.on { background: var(--bg); }
+.list .t { font-weight: 600; }
+.muted { color: var(--muted); font-size: 12px; }
+.pill { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+.pill.error { color: var(--danger); border-color: var(--danger); }
+.pill.done { color: var(--ok); border-color: var(--ok); }
+h2 { font-size: 20px; margin: 0 0 4px; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 6px; }
+ul { margin: 0; padding-left: 20px; }
+.transcript { max-height: 60vh; overflow: auto; }
+.seg { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+.seg.hl { background: var(--mark); }
+.seg .ts { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; padding-top: 2px; }
+.seg .who { font-weight: 600; margin-right: 6px; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.qa { border-top: 1px solid var(--line); padding: 10px 0; }
+.qa:first-child { border-top: 0; }
+.qa .q { font-weight: 600; }
+.qa .a { margin: 6px 0; white-space: pre-wrap; }
+.qa .hits a { display: block; font-size: 12px; color: var(--muted); text-decoration: none; padding: 2px 0; }
+.qa .hits a:hover { color: var(--text); }
+#liveText { height: 60vh; overflow: auto; }
+#liveText p { margin: 0 0 6px; }
+#liveText .ts { color: var(--muted); font-size: 12px; margin-right: 8px; font-variant-numeric: tabular-nums; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); display: inline-block; }
+.dot.rec { background: var(--danger); animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+#qaPanel { max-height: 60vh; overflow: auto; }
+.empty { color: var(--muted); padding: 24px; text-align: center; }
+.title-input { font-size: 20px; font-weight: 600; border: 1px solid transparent; background: transparent; width: 100%; padding: 2px 4px; }
+.title-input:hover, .title-input:focus { border-color: var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Minutes</h1>
+  <nav>
+    <a href="#/live" data-v="live">Live</a>
+    <a href="#/library" data-v="library">Library</a>
+    <a href="#/ask" data-v="ask">Ask</a>
+  </nav>
+  <span class="spacer"></span>
+  <span id="queue" class="muted"></span>
+  <label class="row"><button id="uploadBtn">Upload audio</button><input id="uploadInput" type="file" accept="audio/*,.m4a,.webm,.wma,.m4b" multiple hidden></label>
+</header>
+
+<main>
+  <!-- Live -->
+  <section class="view" id="v-live">
+    <div class="card row" style="margin-bottom:16px">
+      <span class="dot" id="recDot"></span>
+      <strong id="liveTimer">00:00:00</strong>
+      <label><input type="checkbox" id="srcMic" checked> Microphone</label>
+      <label><input type="checkbox" id="srcSys"> Meeting audio (share a tab or screen with audio)</label>
+      <label><input type="checkbox" id="autoAnswer" checked> Auto-answer questions</label>
+      <span class="spacer"></span>
+      <button class="primary" id="liveStart">Start</button>
+      <button class="danger" id="liveStop" disabled>Stop and save</button>
+    </div>
+    <div class="live-grid">
+      <div class="card">
+        <h3 style="margin-top:0">Live transcript</h3>
+        <div id="liveText"><div class="empty">Press Start. Speech appears here a second or two after each pause.</div></div>
+        <div class="muted" id="liveStatus"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">From past recordings</h3>
+        <form class="row" id="liveAskForm" style="margin-bottom:8px">
+          <input type="text" id="liveAsk" placeholder="Ask about past meetings" style="flex:1">
+          <button>Ask</button>
+        </form>
+        <div id="qaPanel"><div class="empty">Questions heard in the conversation are searched against your past transcripts automatically.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Library -->
+  <section class="view" id="v-library">
+    <div class="grid">
+      <div class="card" style="padding:8px">
+        <input type="search" id="libFilter" placeholder="Filter by title" style="width:100%;margin-bottom:6px">
+        <div class="list" id="libList"></div>
+      </div>
+      <div class="card" id="detail"><div class="empty">Select a recording.</div></div>
+    </div>
+  </section>
+
+  <!-- Ask -->
+  <section class="view" id="v-ask">
+    <div class="card">
+      <form class="row" id="askForm">
+        <input type="search" id="askInput" placeholder="What did we decide about ...?" style="flex:1;min-width:200px">
+        <button class="primary">Ask</button>
+      </form>
+      <div id="askOut" style="margin-top:12px"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const markSnip = s => esc(s).replace(/\[/g, "<mark>").replace(/\]/g, "</mark>");
+const ts = s => { s = Math.floor(s || 0); return [s / 3600 | 0, (s % 3600) / 60 | 0, s % 60].map(n => String(n).padStart(2, "0")).join(":"); };
+const api = async (url, opt) => { const r = await fetch(url, opt); if (!r.ok) throw new Error(await r.text()); return r.json(); };
+const json = body => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+let state = { meetings: [], templates: [], current: null };
+
+// ---------- routing ----------
+function route() {
+  const [, view = "live", id, seg] = location.hash.split("/");
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "v-" + view));
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === view || (view === "m" && a.dataset.v === "library")));
+  if (view === "m") { $("#v-library").classList.add("on"); openMeeting(+id, seg && +seg); }
+  if (view === "library" || view === "m") loadMeetings();
+}
+window.addEventListener("hashchange", route);
+
+// ---------- library ----------
+async function loadMeetings() {
+  const d = await api("/api/meetings");
+  state.meetings = d.meetings; state.templates = d.templates;
+  $("#queue").textContent = d.queued.length ? `Transcribing: ${d.queued.length} file(s)` : "";
+  renderList();
+}
+function renderList() {
+  const f = $("#libFilter").value.toLowerCase();
+  const items = state.meetings.filter(m => !f || (m.title || "").toLowerCase().includes(f));
+  $("#libList").innerHTML = items.length ? items.map(m => `
+    <a href="#/m/${m.id}" class="${state.current === m.id ? "on" : ""}">
+      <div class="t">${esc(m.title)}</div>
+      <div class="muted">${esc((m.recorded || "").replace("T", " "))} &middot; ${ts(m.duration)}
+        ${m.status !== "done" ? `<span class="pill ${m.status}">${esc(m.status)}</span>` : ""}</div>
+    </a>`).join("") : `<div class="empty">No recordings yet.</div>`;
+}
+$("#libFilter").addEventListener("input", renderList);
+
+function speakerName(map, label) {
+  if (map && map[label]) return map[label];
+  const m = /SPEAKER_(\d+)/.exec(label || "");
+  return m ? "Speaker " + (+m[1] + 1) : (label || "");
+}
+function speakerColor(label) {
+  const m = /(\d+)/.exec(label || ""); return `var(--s${m ? +m[1] % 6 : 0})`;
+}
+
+async function openMeeting(id, segId) {
+  state.current = id; renderList();
+  const m = await api("/api/meetings/" + id);
+  const s = m.summary || {};
+  const names = s.speakers || {};
+  const list = (title, arr) => arr && arr.length ? `<h3>${title}</h3><ul>${arr.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const actions = (s.action_items || []).map(a => `<li>${esc(a.task)}${a.owner ? ` <span class="pill">${esc(a.owner)}</span>` : ""}${a.due ? ` <span class="muted">due ${esc(a.due)}</span>` : ""}</li>`).join("");
+  $("#detail").innerHTML = `
+    <input class="title-input" id="titleInput" value="${esc(m.title)}">
+    <div class="row muted" style="margin:4px 0 8px">
+      <span>${esc((m.recorded || "").replace("T", " "))} &middot; ${ts(m.duration)}</span>
+      <span class="pill ${m.status}">${esc(m.status)}</span>
+      <span class="spacer"></span>
+      <select id="tplSel">${state.templates.map(t => `<option ${t === m.template ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <button id="resum">Re-summarize</button>
+      <button id="copyMd">Copy as Markdown</button>
+    </div>
+    ${m.status === "error" ? `<div class="pill error" style="white-space:pre-wrap">${esc(m.error)}</div>` : ""}
+    ${s.summary ? `<h3>Summary</h3><div style="white-space:pre-wrap">${esc(s.summary)}</div>` : (m.status === "done" ? "" : `<div class="empty">Summary in progress...</div>`)}
+    ${list("Key points", s.key_points)}
+    ${list("Decisions", s.decisions)}
+    ${actions ? `<h3>Action items</h3><ul>${actions}</ul>` : ""}
+    ${list("Open questions", s.open_questions)}
+    <h3>Transcript</h3>
+    <div class="transcript">${m.segments.map(g => `
+      <div class="seg ${g.id === segId ? "hl" : ""}" id="seg-${g.id}">
+        <span class="ts">${ts(g.start)}</span>
+        <span>${g.speaker ? `<span class="who" style="color:${speakerColor(g.speaker)}">${esc(speakerName(names, g.speaker))}</span>` : ""}${esc(g.text)}</span>
+      </div>`).join("")}</div>`;
+  if (segId) document.getElementById("seg-" + segId)?.scrollIntoView({ block: "center" });
+  $("#titleInput").addEventListener("change", async e => {
+    await api("/api/meetings/" + id, { ...json({ title: e.target.value }), method: "PATCH" }); loadMeetings();
+  });
+  $("#resum").addEventListener("click", async () => {
+    await api(`/api/meetings/${id}/summarize`, json({ template: $("#tplSel").value }));
+    $("#resum").disabled = true; $("#resum").textContent = "Summarizing...";
+    pollMeeting(id);
+  });
+  $("#copyMd").addEventListener("click", () => {
+    const md = [`# ${m.title}`, `${(m.recorded || "").replace("T", " ")}`, "", s.summary || "",
+      ...(s.key_points?.length ? ["", "## Key points", ...s.key_points.map(x => "- " + x)] : []),
+      ...(s.decisions?.length ? ["", "## Decisions", ...s.decisions.map(x => "- " + x)] : []),
+      ...(s.action_items?.length ? ["", "## Action items", ...s.action_items.map(a => `- [ ] ${a.task}${a.owner ? " (" + a.owner + ")" : ""}${a.due ? ", due " + a.due : ""}`)] : []),
+      "", "## Transcript", ...m.segments.map(g => `[${ts(g.start)}] ${g.speaker ? speakerName(names, g.speaker) + ": " : ""}${g.text}`)].join("\n");
+    navigator.clipboard.writeText(md); $("#copyMd").textContent = "Copied";
+  });
+  if (m.status === "pending" || m.status === "summarizing") pollMeeting(id);
+}
+let pollTimer;
+function pollMeeting(id) {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(async () => {
+    if (state.current !== id || !location.hash.startsWith("#/m/")) return;
+    const m = await api("/api/meetings/" + id);
+    if (m.status === "pending" || m.status === "summarizing") pollMeeting(id); else { openMeeting(id); loadMeetings(); }
+  }, 4000);
+}
+setInterval(() => { if (/^#\/(library|m)/.test(location.hash)) loadMeetings(); }, 15000);
+
+// ---------- upload ----------
+$("#uploadBtn").addEventListener("click", () => $("#uploadInput").click());
+$("#uploadInput").addEventListener("change", async e => {
+  for (const f of e.target.files) {
+    const fd = new FormData(); fd.append("file", f);
+    $("#queue").textContent = "Uploading " + f.name + "...";
+    try { await api("/api/upload", { method: "POST", body: fd }); } catch (err) { alert("Upload failed: " + err.message); }
+  }
+  e.target.value = ""; loadMeetings();
+});
+
+// ---------- Q&A rendering (shared by Live and Ask) ----------
+function hitsHtml(hits) {
+  return hits.map(h => `<a href="#/m/${h.meeting_id}${h.segment_id ? "/" + h.segment_id : ""}">
+    <strong>${esc(h.title)}</strong> ${esc((h.recorded || "").slice(0, 10))}${h.start != null ? " @ " + ts(h.start) : ""}${h.speaker ? " - " + esc(speakerName({}, h.speaker)) : ""}<br>${markSnip(h.snippet)}</a>`).join("");
+}
+
+// ---------- Ask ----------
+$("#askForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const q = $("#askInput").value.trim(); if (!q) return;
+  $("#askOut").innerHTML = `<div class="muted">Searching and asking Claude...</div>`;
+  const d = await api("/api/ask", json({ question: q }));
+  $("#askOut").innerHTML = `<div class="qa"><div class="a">${esc(d.answer || (d.hits.length ? "The matching excerpts do not answer this." : "No matches in past transcripts."))}</div>
+    <h3>Sources</h3><div class="hits">${hitsHtml(d.hits) || '<span class="muted">none</span>'}</div></div>`;
+});
+
+// ---------- Live ----------
+const WORKLET = `class Pcm extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+} registerProcessor("pcm", Pcm);`;
+let live = null;
+
+async function startLive() {
+  const streams = [];
+  try {
+    if ($("#srcSys").checked) {
+      const d = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      if (!d.getAudioTracks().length) { d.getTracks().forEach(t => t.stop()); throw new Error("No audio was shared. Pick a tab or the entire screen and enable 'Share audio'."); }
+      d.getVideoTracks().forEach(t => t.stop());
+      streams.push(d);
+    }
+    if ($("#srcMic").checked) streams.push(await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }));
+    if (!streams.length) throw new Error("Select at least one audio source.");
+  } catch (err) { streams.forEach(s => s.getTracks().forEach(t => t.stop())); alert(err.message); return; }
+
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+  const node = new AudioWorkletNode(ctx, "pcm", { channelCount: 1, channelCountMode: "explicit" });
+  streams.forEach(s => ctx.createMediaStreamSource(s).connect(node));  // sources are summed into one mono input
+  const mute = ctx.createGain(); mute.gain.value = 0; node.connect(mute).connect(ctx.destination);
+
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/live`);
+  ws.binaryType = "arraybuffer";
+  let pending = [], pendingLen = 0;
+  node.port.onmessage = e => {
+    pending.push(e.data); pendingLen += e.data.length;
+    if (pendingLen < 1600 || ws.readyState !== 1) return;  // send every 100 ms
+    const out = new Int16Array(pendingLen); let o = 0;
+    for (const f of pending) for (let i = 0; i < f.length; i++) { const v = Math.max(-1, Math.min(1, f[i])); out[o++] = v * 32767; }
+    pending = []; pendingLen = 0; ws.send(out.buffer);
+  };
+  ws.onopen = () => ws.send(JSON.stringify({ type: "config", auto: $("#autoAnswer").checked }));
+  ws.onmessage = e => onLiveMessage(JSON.parse(e.data));
+  ws.onclose = () => { if (live && live.ws === ws) cleanupLive("Disconnected."); };
+
+  live = { ws, ctx, streams, t0: Date.now(), timer: setInterval(() => $("#liveTimer").textContent = ts((Date.now() - live.t0) / 1000), 500) };
+  $("#liveText").innerHTML = ""; $("#qaPanel").innerHTML = "";
+  $("#recDot").classList.add("rec"); $("#liveStart").disabled = true; $("#liveStop").disabled = false;
+  $("#liveStatus").textContent = "Loading speech model...";
+}
+
+function cleanupLive(msg) {
+  if (!live) return;
+  clearInterval(live.timer);
+  live.streams.forEach(s => s.getTracks().forEach(t => t.stop()));
+  live.ctx.close();
+  live = null;
+  $("#recDot").classList.remove("rec"); $("#liveStart").disabled = false; $("#liveStop").disabled = true;
+  if (msg) $("#liveStatus").textContent = msg;
+}
+
+function stopLive() {
+  if (!live) return;
+  const ws = live.ws;
+  live.streams.forEach(s => s.getTracks().forEach(t => t.stop()));
+  $("#liveStop").disabled = true;
+  $("#liveStatus").textContent = "Finishing the last phrase...";
+  ws.send(JSON.stringify({ type: "stop" }));
+}
+
+function onLiveMessage(m) {
+  if (m.type === "ready") $("#liveStatus").textContent = "Listening. Recording: " + m.name;
+  else if (m.type === "segment") {
+    const box = $("#liveText"), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    box.insertAdjacentHTML("beforeend", `<p><span class="ts">${ts(m.start)}</span>${esc(m.text)}</p>`);
+    if (stick) box.scrollTop = box.scrollHeight;
+  } else if (m.type === "hits") {
+    if (!m.hits.length && !m.manual) return;
+    $("#qaPanel").insertAdjacentHTML("afterbegin", `<div class="qa" id="qa-${m.id}">
+      <div class="q">${esc(m.question)}</div>
+      <div class="a muted">${m.hits.length ? "Asking Claude..." : "No matches in past transcripts."}</div>
+      <div class="hits">${hitsHtml(m.hits.slice(0, 3))}</div></div>`);
+  } else if (m.type === "answer") {
+    const el = document.querySelector(`#qa-${m.id}`); if (!el) return;
+    if (m.text) { el.querySelector(".a").textContent = m.text; el.querySelector(".a").classList.remove("muted"); }
+    else el.querySelector(".a").textContent = "Related excerpts found, but they do not answer it.";
+  } else if (m.type === "error") $("#liveStatus").textContent = m.text;
+  else if (m.type === "saved") {
+    // the server keeps the socket open until pending answers are delivered, then closes it
+    cleanupLive(m.name ? `Saved ${m.name}. WhisperX will produce the diarized transcript and Claude the summary; it will appear in the Library.` : "Recording was too short to save.");
+  }
+}
+
+$("#liveStart").addEventListener("click", startLive);
+$("#liveStop").addEventListener("click", stopLive);
+$("#autoAnswer").addEventListener("change", e => live && live.ws.send(JSON.stringify({ type: "config", auto: e.target.checked })));
+$("#liveAskForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const q = $("#liveAsk").value.trim(); if (!q) return;
+  $("#liveAsk").value = "";
+  if (live) { live.ws.send(JSON.stringify({ type: "ask", question: q })); return; }
+  const id = "m" + Date.now();
+  onLiveMessage({ type: "hits", id, question: q, hits: [], manual: true });
+  document.querySelector(`#qa-${id} .a`).textContent = "Asking Claude...";
+  const d = await api("/api/ask", json({ question: q }));
+  const el = document.querySelector(`#qa-${id}`);
+  el.querySelector(".a").textContent = d.answer || (d.hits.length ? "Related excerpts found, but they do not answer it." : "No matches in past transcripts.");
+  el.querySelector(".hits").innerHTML = hitsHtml(d.hits.slice(0, 3));
+});
+
+if (!location.hash) location.hash = "#/live";
+route();
+</script>
+</body>
+</html>

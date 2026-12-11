@@ -166,6 +166,33 @@ function Install-WhisperX {
     }
 }
 
+function Install-MinutesApp {
+    Write-InstallLog "Installing Minutes web app (FastAPI) to $InstallPath\app..." -Level "INFO"
+    try {
+        pip install fastapi "uvicorn[standard]" python-multipart --upgrade
+        if ($LASTEXITCODE -ne 0) {
+            Write-InstallLog "Minutes app dependency installation failed" -Level "ERROR"
+            return $false
+        }
+        $src = $PSScriptRoot
+        New-Item -ItemType Directory -Path "$InstallPath\app\web" -Force | Out-Null
+        Copy-Item (Join-Path $src "minutes.py") "$InstallPath\app\minutes.py" -Force
+        Copy-Item (Join-Path $src "web\index.html") "$InstallPath\app\web\index.html" -Force
+        Copy-Item (Join-Path $src "whisper-service.ps1") "$InstallPath\service\whisper-service.ps1" -Force
+        if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+            Write-InstallLog "Claude Code CLI not found. Install it and run 'claude login' with your Claude subscription for summaries and answers." -Level "WARN"
+        }
+        if (-not $env:HF_TOKEN) {
+            Write-InstallLog "HF_TOKEN is not set. Speaker diarization stays off until it is (see README)." -Level "WARN"
+        }
+        Write-InstallLog "Minutes app installed" -Level "SUCCESS"
+        return $true
+    } catch {
+        Write-InstallLog "Exception during Minutes app installation: $_" -Level "ERROR"
+        return $false
+    }
+}
+
 function Test-WhisperXInstallation {
     Write-InstallLog "Testing WhisperX installation..." -Level "INFO"
     try {
@@ -206,7 +233,9 @@ function New-WhisperDirectories {
         "$InstallPath\completed",
         "$InstallPath\failed",
         "$InstallPath\logs",
-        "$InstallPath\service"
+        "$InstallPath\service",
+        "$InstallPath\live",
+        "$InstallPath\app"
     )
     
     foreach ($dir in $directories) {
@@ -281,6 +310,8 @@ function Show-InstallationSummary {
     Write-InstallLog "2. Run the service: powershell -File '$InstallPath\service\whisper-service.ps1'" -Level "INFO"
     Write-InstallLog "3. Check transcripts in: $InstallPath\transcripts" -Level "INFO"
     Write-InstallLog "4. Monitor logs in: $InstallPath\logs" -Level "INFO"
+    Write-InstallLog "5. Start the web app (as your user, not admin): python '$InstallPath\app\minutes.py' serve" -Level "INFO"
+    Write-InstallLog "6. Open http://127.0.0.1:8765" -Level "INFO"
 }
 
 # =============================
@@ -324,6 +355,11 @@ function Start-WhisperXInstallation {
     
     if (-not (Install-WhisperX)) {
         Write-InstallLog "WhisperX installation failed" -Level "ERROR"
+        return $false
+    }
+    
+    if (-not (Install-MinutesApp)) {
+        Write-InstallLog "Minutes app installation failed" -Level "ERROR"
         return $false
     }
     

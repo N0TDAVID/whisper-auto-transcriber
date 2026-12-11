@@ -91,6 +91,11 @@ C:\whisper\
 ├── completed\                # ✅ Archive: Successfully processed audio files
 ├── failed\                   # ❌ Archive: Files that failed processing
 ├── logs\                     # 📋 Logs: Daily service logs
+├── live\                     # Live recordings in progress
+├── minutes.db                # Search index and summaries
+├── app\
+│   ├── minutes.py            # Minutes web app
+│   └── web\index.html
 ├── service\
 │   └── whisper-service.ps1   # 🔧 Main service script
 ├── install-whisperx-gpu.ps1  # 📦 Installation script
@@ -101,7 +106,7 @@ C:\whisper\
 
 1. **File Detection**: Service monitors `watch\` directory for new audio files
 2. **GPU Processing**: WhisperX processes files using your RTX GPU with:
-   - Model: Medium (good balance of speed/accuracy)
+   - Model: large-v3 (configurable), with speaker diarization when HF_TOKEN is set
    - Device: CUDA (GPU acceleration)
    - Compute Type: float16 (optimal for RTX GPUs)
 3. **File Management**: 
@@ -174,16 +179,14 @@ Edit the configuration section in `whisper-service.ps1`:
 The service uses these optimal settings for RTX GPUs:
 
 ```powershell
-$whisperxArgs = @(
-    "--model", "medium",           # Model size (tiny, base, small, medium, large)
-    "--language", $Language,       # Language code (en, es, fr, etc.)
-    "--output_format", "txt",      # Output format (txt, json, srt, vtt)
-    "--output_dir", $OutputPath,   # Output directory
-    "--device", "cuda",            # Use GPU acceleration
-    "--compute_type", "float16",   # Optimal for RTX GPUs
-    $quotedFilePath               # Input file path
-)
+[string]$Model    = "large-v3"     # use "medium" on GPUs with less than 10GB VRAM
+[string]$HfToken  = $env:HF_TOKEN  # enables --diarize (speaker labels); empty = no diarization
+[int]$MinSpeakers = 0              # optional speaker count hints, 0 = auto
+[int]$MaxSpeakers = 0
 ```
+
+The service runs WhisperX with `--output_format all`, so each file produces `.json` (segments with
+speaker labels and timestamps, used by the Minutes app) plus `.txt`, `.srt`, `.vtt` and `.tsv`.
 
 ### Model Options
 
@@ -194,6 +197,82 @@ $whisperxArgs = @(
 | small | 244MB | ~2GB | Medium | Better |
 | medium| 769MB | ~4GB | Slower | Great |
 | large | 1550MB| ~8GB | Slowest | Best |
+
+## Minutes App (summaries, search, live Q&A)
+
+`minutes.py` + `web/index.html` add a local web app on top of the service, similar to hosted
+meeting-notes products, but using your own GPU for speech and your Claude subscription for the AI.
+
+| Feature | How it works |
+|---------|--------------|
+| Speaker labels | WhisperX `--diarize` (pyannote) in the service |
+| Summary, decisions, action items, speaker names | `claude -p` on each new transcript, templates: meeting, call, interview, lecture, memo |
+| Library | Every transcript indexed in SQLite FTS5 (`C:\whisper\minutes.db`), viewable with summary and speaker-colored transcript |
+| Ask | Full-text search over all past transcripts and summaries, Claude answers with meeting and date citations |
+| Live mode | Browser captures mic and/or meeting audio, server transcribes each phrase with faster-whisper on the GPU, any question heard is searched against past transcripts and answered automatically |
+| After live | The full recording is saved as WAV into `watch\`, so the service produces the diarized transcript and it gets summarized and indexed like any upload |
+
+### Setup
+
+1. **Claude Code CLI** (uses your Claude Pro/Max subscription, no API key):
+   ```powershell
+   irm https://claude.ai/install.ps1 | iex
+   claude login
+   ```
+   Do not set `ANTHROPIC_API_KEY`; the app removes it from the CLI's environment so calls go against the subscription.
+2. **Diarization token**: create a read token at huggingface.co, accept the terms of
+   `pyannote/speaker-diarization-3.1` and `pyannote/segmentation-3.0`, then give it to the service:
+   ```powershell
+   C:\whisper\nssm\nssm.exe set WhisperTranscriber AppEnvironmentExtra HF_TOKEN=hf_xxx
+   C:\whisper\nssm\nssm.exe restart WhisperTranscriber
+   ```
+   (When running the service script by hand, `$env:HF_TOKEN = "hf_xxx"` first.)
+3. **Install** with `install-whisperx-gpu.ps1`. It also installs FastAPI/uvicorn and copies
+   `minutes.py` and `web\` to `C:\whisper\app`.
+4. **Run the app as your own user** (not as a service, because `claude login` credentials are per user):
+   ```powershell
+   python C:\whisper\app\minutes.py serve
+   ```
+   Open http://127.0.0.1:8765. To start it at logon:
+   ```powershell
+   schtasks /create /tn "Minutes" /sc onlogon /tr "pythonw C:\whisper\app\minutes.py serve"
+   ```
+
+CLI equivalents: `python minutes.py ingest` (index and summarize new transcripts once) and
+`python minutes.py ask "what did we decide about pricing?"`.
+
+### Live mode notes
+
+- **Meeting audio**: tick "Meeting audio", then in the share dialog pick the meeting tab (browser Zoom/Meet/Teams)
+  or "Entire screen" with "Share system audio" for desktop apps. Chrome or Edge on Windows. Mic and meeting
+  audio are mixed into one stream.
+- **Latency**: text appears after each pause (about 0.6 s of silence, at most 12 s per chunk). Search hits for a detected
+  question show immediately; the Claude answer follows a few seconds later (CLI start-up plus model time).
+- **What triggers a lookup**: a transcribed sentence ending in `?` with at least 4 words and 2 meaningful keywords.
+  If the matching excerpts do not answer it, Claude returns nothing and the card says so. Turn off
+  "Auto-answer questions" to only ask manually; each answer uses some of your subscription usage.
+- **Live transcript is approximate** (smaller model, no speaker labels). The saved recording is re-transcribed by the
+  service with the full model and diarization; that version is what goes into the library.
+- **Remote access**: the app binds to 127.0.0.1. Browsers only allow mic capture on localhost or HTTPS, so using it
+  from another device needs `--host 0.0.0.0` plus an HTTPS reverse proxy. It has no authentication; keep it on localhost
+  or behind something that adds it.
+- **Personal use only**: using a Claude subscription through Claude Code is fine for your own tool. If you turn
+  this into a product for other people, switch `ask_claude()` to the Anthropic API with an API key.
+
+### Configuration (environment variables)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `WHISPER_ROOT` | `C:\whisper` | Base folder (watch, transcripts, completed, live, minutes.db) |
+| `WHISPER_LANGUAGE` | `en` | Live transcription language |
+| `MINUTES_SUMMARY_MODEL` | `sonnet` | Claude model for summaries |
+| `MINUTES_ANSWER_MODEL` | `haiku` | Claude model for live/ask answers (fastest) |
+| `MINUTES_LIVE_MODEL` | `small` | faster-whisper model for live mode (`base`, `small`, `medium`, `large-v3`, `distil-large-v3`) |
+| `MINUTES_LIVE_DEVICE` / `MINUTES_LIVE_COMPUTE` | `cuda` / `float16` | Use `cpu` / `int8` without a GPU |
+| `CLAUDE_BIN` | `claude` | Path to the Claude Code CLI if not on PATH |
+
+VRAM: the live model (`small`, about 1 GB) stays loaded while the app runs, alongside the service's
+`large-v3` plus diarization (about 6-8 GB during a job). On 8 GB cards use `Model = "medium"` in the service.
 
 ## 🔧 Troubleshooting
 
